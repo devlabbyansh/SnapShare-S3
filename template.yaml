@@ -1,0 +1,148 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: SnapShare serverless image upload service
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:8080
+    Description: Allowed CORS origin for browser uploads (override with your frontend domain in production).
+  S3EndpointUrl:
+    Type: String
+    Default: ""
+    Description: Optional internal S3 endpoint URL for local emulation (leave empty on AWS).
+  PublicS3EndpointUrl:
+    Type: String
+    Default: ""
+    Description: Optional browser-reachable S3 endpoint URL used only for presigned URLs in local emulation (leave empty on AWS).
+  EnforceHttps:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Enforce HTTPS-only access via S3 bucket policy (set to false only for local HTTP LocalStack).
+
+Conditions:
+  UseS3EndpointUrl: !Not [!Equals [!Ref S3EndpointUrl, ""]]
+  UsePublicS3EndpointUrl: !Not [!Equals [!Ref PublicS3EndpointUrl, ""]]
+  ShouldEnforceHttps: !Equals [!Ref EnforceHttps, "true"]
+
+Resources:
+  SnapShareApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      StageName: prod
+      BinaryMediaTypes:
+        - multipart/form-data
+      Cors:
+        AllowMethods: "'POST,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: !Sub "'${AllowedOrigin}'"
+        MaxAge: "'300'"
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+
+  SnapShareBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  SnapShareBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: ShouldEnforceHttps
+    Properties:
+      Bucket: !Ref SnapShareBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt SnapShareBucket.Arn
+              - !Sub "${SnapShareBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  SnapShareLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-upload"
+      RetentionInDays: 14
+
+  SnapShareFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: SnapShareLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-upload"
+      CodeUri: src/
+      Handler: handlers.upload.handler
+      Runtime: python3.12
+      Architectures:
+        - x86_64
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref SnapShareBucket
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+          S3_ENDPOINT_URL: !If [UseS3EndpointUrl, !Ref S3EndpointUrl, !Ref "AWS::NoValue"]
+          PUBLIC_S3_ENDPOINT_URL: !If [UsePublicS3EndpointUrl, !Ref PublicS3EndpointUrl, !Ref "AWS::NoValue"]
+      Policies:
+        - Statement:
+            - Sid: SnapShareS3ObjectAccess
+              Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+                - s3:DeleteObject
+              Resource: !Sub "${SnapShareBucket.Arn}/*"
+      Events:
+        UploadImage:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SnapShareApi
+            Path: /upload
+            Method: post
+
+Outputs:
+  ApiId:
+    Description: API Gateway REST API ID
+    Value: !Ref SnapShareApi
+  ApiEndpoint:
+    Description: Base API Gateway URL
+    Value: !Sub "https://${SnapShareApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  UploadUrl:
+    Description: Full image upload endpoint URL (AWS)
+    Value: !Sub "https://${SnapShareApi}.execute-api.${AWS::Region}.amazonaws.com/prod/upload"
+  BucketName:
+    Description: Private S3 bucket storing originals and thumbnails
+    Value: !Ref SnapShareBucket
+  FunctionArn:
+    Description: Upload Lambda function ARN
+    Value: !GetAtt SnapShareFunction.Arn

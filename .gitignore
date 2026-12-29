@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials
+.aws/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# AWS SAM build artifacts
+.aws-sam/
+samconfig.toml
+
+# LocalStack & runtime generated config
+.localstack/
+runtime/
+config.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

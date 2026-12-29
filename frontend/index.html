@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SnapShare — Serverless Image Upload</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">S</span>
+        <div>
+          <h1>SnapShare</h1>
+          <p class="subtitle">Private S3 image uploads with automatic thumbnail generation</p>
+        </div>
+      </div>
+      <span id="status-badge" class="badge badge-neutral">Connecting...</span>
+    </header>
+
+    <section class="card" aria-labelledby="upload-heading">
+      <div class="section-head">
+        <h2 id="upload-heading">Upload an image</h2>
+        <span class="meta">JPEG, PNG, or WEBP &middot; Max 4 MB &middot; Max 4096&times;4096 px</span>
+      </div>
+
+      <form id="upload-form" novalidate>
+        <label id="drop-zone" class="drop-zone" for="image-input">
+          <input
+            id="image-input"
+            name="image"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+          />
+          <span class="drop-title" id="drop-title">Choose an image or drag and drop it here</span>
+          <span class="drop-hint" id="drop-hint">Processed server-side by AWS Lambda + Pillow</span>
+        </label>
+
+        <div id="progress-wrap" class="progress-wrap" hidden>
+          <div class="progress-track">
+            <div id="progress-bar" class="progress-bar"></div>
+          </div>
+          <span id="progress-label" class="progress-label">0%</span>
+        </div>
+
+        <div class="actions">
+          <button id="upload-btn" type="submit" disabled>Upload image</button>
+          <button id="reset-btn" type="button" class="btn-secondary" hidden>Clear</button>
+        </div>
+      </form>
+
+      <details class="endpoint-details">
+        <summary>API endpoint configuration</summary>
+        <div class="endpoint-row">
+          <label for="api-url-input">Upload URL</label>
+          <input id="api-url-input" type="url" placeholder="http://localhost:4566/..." />
+        </div>
+        <p class="endpoint-note" id="bucket-info"></p>
+      </details>
+
+      <div id="feedback" class="feedback" role="alert" hidden></div>
+    </section>
+
+    <section id="results" class="results" hidden aria-live="polite">
+      <div class="results-header">
+        <h2>Upload complete</h2>
+        <span id="expiry-note" class="meta"></span>
+      </div>
+
+      <div class="grid">
+        <article class="card result-card">
+          <div class="result-top">
+            <h3>Original</h3>
+            <a id="original-link" href="#" target="_blank" rel="noopener noreferrer">Open original</a>
+          </div>
+          <div class="img-wrap">
+            <img id="original-img" alt="Uploaded original image" />
+          </div>
+          <p class="url-label">Presigned URL (private S3 object)</p>
+          <input id="original-url-text" class="url-box" type="text" readonly aria-label="Original presigned URL" />
+        </article>
+
+        <article class="card result-card">
+          <div class="result-top">
+            <h3>Thumbnail (max 300&times;300)</h3>
+            <a id="thumbnail-link" href="#" target="_blank" rel="noopener noreferrer">Open thumbnail</a>
+          </div>
+          <div class="img-wrap thumb-wrap">
+            <img id="thumbnail-img" alt="Generated thumbnail image" />
+          </div>
+          <p class="url-label">Presigned URL (private S3 object)</p>
+          <input id="thumbnail-url-text" class="url-box" type="text" readonly aria-label="Thumbnail presigned URL" />
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

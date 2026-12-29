@@ -1,0 +1,17 @@
+.git
+.gitignore
+.gitattributes
+.env
+.env.*
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.aws-sam
+.aws
+frontend
+docker
+*.md
+docker-compose.yml
+
