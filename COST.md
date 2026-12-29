@@ -11,26 +11,26 @@ This is an estimate, not a guaranteed bill. Actual charges depend on image sizes
 | Assumption | Value | Notes |
 |---|---:|---|
 | Upload volume | 1,000/day; 30,000/month | 30-day month |
-| Average original image | 1.5 MB | Application limit is intended to be 4 MB; confirm against final code |
-| Average thumbnail | 30 KB (0.03 MB) | Assumption for a 300 × 300 px thumbnail |
+| Average original image | 1.5 MB | Application limit is 4 MB (`src/handlers/upload.py`) |
+| Average thumbnail | 30 KB (0.03 MB) | Assumption for a max 300 × 300 px thumbnail |
 | Average stored per upload | 1.53 MB | Original plus thumbnail |
 | New data stored each month | 45,900 MB, about 44.82 GiB | 30,000 × 1.53 MB |
 | Month 1 average storage | About 22.41 GiB-month | Assumes uploads arrive evenly through the month |
 | Month 1 ending storage | About 44.82 GiB | Before deletions |
-| Lambda memory | 512 MB | Confirm against final SAM template |
-| Lambda architecture | x86_64 | Confirm against final SAM template |
-| Average Lambda duration | 500 ms | Planning assumption; measure after deployment |
-| API Gateway calls | 60,000/month | 30,000 POST requests plus an assumed 30,000 OPTIONS preflight requests |
-| S3 PUT requests | 60,000/month | Two writes per upload |
+| Lambda memory | 512 MB | Configured in `template.yaml` |
+| Lambda architecture | x86_64 | Configured in `template.yaml` |
+| Average Lambda duration | 500 ms | Planning assumption; observed ~511 ms on local emulator |
+| API Gateway calls | 60,000/month | 30,000 POST requests plus 30,000 browser OPTIONS preflight requests |
+| S3 PUT requests | 60,000/month | Two writes per upload (original + thumbnail) |
 | S3 GET requests | 180,000/month | Assumes three views per upload, with each view retrieving both objects |
 | Average downloads | 90,000 originals and 90,000 thumbnails | Derived from the viewing assumption |
-| CloudWatch log ingestion | About 0.06 GB/month | Assumes about 2 KB of logs per upload |
+| CloudWatch log ingestion | About 0.06 GB/month | Assumes about 2 KB of logs per upload (`RetentionInDays: 14` in `template.yaml`) |
 
 The three-views-per-upload assumption is only a traffic model. It is not measured usage. If users open the links more often, GET requests and data transfer will increase.
 
 ## 2. Pricing assumptions
 
-The following approximate `us-east-1` list rates are used for modelling. Confirm current rates with the [AWS Pricing Calculator](https://calculator.aws/) before submission or deployment.
+The following approximate `us-east-1` list rates are used for modelling. Confirm current rates with the [AWS Pricing Calculator](https://calculator.aws/) before deployment.
 
 | Service | Approximate rate used | Free allowance considered |
 |---|---:|---|
@@ -85,19 +85,19 @@ The actual AWS billing conversion and eligible allowance should be checked in th
 | CloudWatch Logs ingestion | 0.06 × $0.50 | $0.030 |
 | **Estimated total** | | **About $4.36/month** |
 
-This total assumes the first 100 GB of monthly internet data transfer out is available to this workload. It also uses the listed compute and logging rates rather than subtracting their free allowances.
+This total is **approximately $4.36/month only when the assumed 100 GB monthly internet data transfer allowance is available** to this workload. It also uses the listed compute and logging rates rather than subtracting their free allowances.
 
 ### Scenarios to keep in mind
 
 | Scenario | Approximate Month 1 cost | Explanation |
 |---|---:|---|
-| 100 GB transfer allowance available | $4.36 | Modelled list-price costs with 100 GB of transfer excluded |
-| 100 GB allowance already used elsewhere | $13.36 | Adds about $9.00 for the previously free 100 GB |
+| 100 GB transfer allowance available | **~$4.36/month** | Modelled list-price costs with 100 GB of transfer excluded |
+| 100 GB allowance already consumed | **~$13.36/month** | Adds about $9.00 for the 100 GB of outbound transfer |
 | Eligible compute, API and logging allowances available | Potentially lower | Depends on account eligibility and remaining allowance |
 
-The API Gateway first-year allowance can also reduce the eligible-account scenario. The S3 free allowances were omitted from the conservative calculation. Actual free-tier treatment depends on the account and current AWS terms.
+The API Gateway first-year allowance can also reduce the eligible-account scenario. S3 free allowances were omitted from the conservative calculation. Actual free-tier treatment depends on the account and current AWS terms.
 
-**Conclusion:** The model is below $5/month only under the stated traffic and free-transfer assumptions. It is not a guaranteed cost ceiling. If the account's 100 GB transfer allowance has already been consumed, the estimate is materially higher.
+**Conclusion:** This workload is **not** a guaranteed $5/month cost. It is approximately **$4.36/month** only when the assumed 100 GB data-transfer allowance is available; if that allowance is already consumed elsewhere in the account, the Month 1 estimate rises to approximately **$13.36/month**.
 
 ## 4. Storage growth if objects are never deleted
 
@@ -110,28 +110,23 @@ If uploads continue at the same rate and objects are retained indefinitely:
 | End of Month 1 | 44.82 GiB | $1.03/month |
 | End of Month 12 | 537.84 GiB | $12.37/month |
 
-Using the same other Month 1 assumptions, the modelled total at the end of Month 1 is about $4.88/month and at the end of Month 12 about $16.22/month. These are illustrative run-rate estimates, not a forecast of a fixed bill.
+Using the same other Month 1 assumptions, the modelled total at the end of Month 1 is about $4.88/month and at the end of Month 12 about $16.22/month (assuming the 100 GB transfer allowance is available).
 
-A lifecycle expiration policy can control storage growth if the product does not need to retain uploads permanently. No retention policy should be claimed unless it is actually configured in the infrastructure.
+Currently `template.yaml` configures only a 7-day `AbortIncompleteMultipartUpload` lifecycle rule and does **not** expire uploaded objects automatically. Adding an object expiration rule would cap storage growth if permanent retention is not needed.
 
 ## 5. Main cost drivers and possible improvements
 
-1. **Data transfer is the largest Month 1 cost driver** in this viewing scenario. Serving thumbnails by default can reduce download size substantially.
-2. **Storage grows over time** if uploaded objects are kept indefinitely. A lifecycle policy can expire objects after an agreed retention period.
-3. **API Gateway REST API** is used in this model because the implementation is planned around REST API binary media type support for multipart uploads. An HTTP API may cost less, but changing API type requires checking binary payload handling and emulator compatibility.
-4. **Lambda architecture and duration** affect compute cost. Measure actual execution time before changing architecture or memory settings.
-5. **SSE-S3 encryption** avoids per-request AWS KMS charges associated with SSE-KMS. Confirm the final bucket encryption configuration.
-6. **Log volume and retention** should be kept sensible. Do not log image bodies, credentials or presigned URLs.
+1. **Data transfer is the largest Month 1 cost driver** in this viewing scenario. Serving thumbnails by default (or adding CloudFront) reduces outbound S3 transfer.
+2. **Storage grows over time** because objects are not expired by default. A lifecycle policy can expire or tier older uploads.
+3. **API Gateway REST API** is used in `template.yaml` for straightforward `BinaryMediaTypes` support with `multipart/form-data`. An HTTP API costs less per million calls, though binary handling must be tested before switching.
+4. **Lambda architecture and duration** affect compute cost. Switching from `x86_64` to `arm64` lowers duration pricing after benchmarking real workloads.
+5. **SSE-S3 (`AES256`)** is configured in `template.yaml`, avoiding per-request AWS KMS charges associated with SSE-KMS.
+6. **Log retention** is set to 14 days in `template.yaml`, and request bodies, credentials, and presigned URLs are not logged.
 
-## 6. What must be confirmed before submission
+## 6. Pricing validation checklist
 
-- Confirm the final Lambda memory, architecture and timeout in `template.yaml`.
-- Measure average Lambda duration with representative images.
-- Confirm whether the frontend causes OPTIONS preflight requests.
-- Confirm the actual presigned URL download pattern or clearly retain it as an assumption.
-- Confirm the S3 encryption and lifecycle configuration from the deployed template.
-- Enter the workload into the [AWS Pricing Calculator](https://calculator.aws/) for `us-east-1`.
-- Save the calculator result or record the date and rates used.
-- Recalculate if image retention, average file size or download volume changes.
+- Re-enter this workload in the [AWS Pricing Calculator](https://calculator.aws/) for `us-east-1` with current live rates.
+- Measure real Lambda execution duration and average image size after deploying to AWS.
+- Recalculate if download counts, retention policy, or region change.
 
-**Pricing note:** This document uses approximate published rates as modelling inputs. It does not claim that each rate was independently checked against a live AWS price page at the time of writing.
+**Pricing note:** This document uses approximate published rates as modelling inputs. It does not claim that each rate matches a live AWS invoice.

@@ -3,6 +3,9 @@
 .gitattributes
 .env
 .env.*
+*.pem
+*.key
+credentials
 .venv
 venv
 __pycache__
@@ -14,4 +17,3 @@ frontend
 docker
 *.md
 docker-compose.yml
-
